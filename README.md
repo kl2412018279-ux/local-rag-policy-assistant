@@ -2,6 +2,8 @@
 
 A Retrieval-Augmented Generation (RAG) API that answers questions about company policy documents — running **100% locally and free** using open-source LLMs.
 
+![Chat UI](screenshots/chat-ui.png)
+
 ## ✨ Features
 - Ask questions in **English or Bahasa Melayu**
 - Answers grounded **only** in your documents (says "not found" instead of guessing)
@@ -17,7 +19,7 @@ Question → Embedding → Similarity search (top 3) → Llama 3.2 → Answer + 
 ```
 
 ## 🛠️ Tech Stack
-Python · FastAPI · ChromaDB (vector database) · Ollama · Llama 3.2 · nomic-embed-text · pypdf
+Python · FastAPI · ChromaDB (vector database) · Ollama · Llama 3.2 · nomic-embed-text · pypdf · Streamlit
 
 ## 🚀 How to Run
 1. Install [Python 3.12](https://www.python.org/) and [Ollama](https://ollama.com/)
@@ -41,6 +43,7 @@ Python · FastAPI · ChromaDB (vector database) · Ollama · Llama 3.2 · nomic-
    uvicorn app:app --reload
    ```
 6. Open http://127.0.0.1:8000/docs and try `POST /ask`
+7. (Optional) Start the chat UI in a second terminal: streamlit run chat_ui.py , then open http://localhost:8501
 
 ## 💬 Example
 **Request**
@@ -61,3 +64,4 @@ Python · FastAPI · ChromaDB (vector database) · Ollama · Llama 3.2 · nomic-
 - [ ] LangChain / LangGraph version
 - [ ] Answer quality evaluation
 - [ ] Docker deployment
+- [ ] - [x] Chat UI (Streamlit)
