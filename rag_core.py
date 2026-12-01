@@ -46,7 +46,7 @@ def load_file(path: str) -> List[Document]:
             Document(page_content=page.extract_text() or "", metadata={"source": name, "page": i + 1})
             for i, page in enumerate(reader.pages)
         ]
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
         return [Document(page_content=f.read(), metadata={"source": name})]
 
 
@@ -67,6 +67,17 @@ def add_file(path: str) -> int:
 
 
 # ---------- LangGraph workflow ----------
+
+def list_sources() -> List[str]:
+    """Names of all documents in the vector store."""
+    data = vectorstore._collection.get(include=["metadatas"])
+    return sorted({m.get("source", "unknown") for m in data["metadatas"]})
+
+
+def delete_source(name: str) -> None:
+    """Remove all chunks of one document."""
+    vectorstore.delete(where={"source": name})
+    # add under the langchain workflow
 class RAGState(TypedDict):
     question: str
     documents: List[Document]
