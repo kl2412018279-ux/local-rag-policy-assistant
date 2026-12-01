@@ -1,0 +1,17 @@
+[
+  {"question": "How many days of annual leave do staff with less than 2 years of service get?", "keywords": ["14"], "expected_source": "company_policy.txt", "should_answer": true},
+  {"question": "Berapa hari cuti tahunan untuk staf 3 tahun?", "keywords": ["18"], "expected_source": "company_policy.txt", "should_answer": true},
+  {"question": "How many days of annual leave do staff with more than 5 years get?", "keywords": ["22"], "expected_source": "company_policy.txt", "should_answer": true},
+  {"question": "By what time must emergency leave be informed to the supervisor?", "keywords": ["9"], "expected_source": "company_policy.txt", "should_answer": true},
+  {"question": "How long does IT take to process a new laptop request?", "keywords": ["5"], "expected_source": "company_policy.txt", "should_answer": true},
+  {"question": "How many days before lease expiry must tenants apply for renewal?", "keywords": ["90"], "expected_source": "company_policy.txt", "should_answer": true},
+  {"question": "What is the fee for a late lease renewal application?", "keywords": ["500"], "expected_source": "company_policy.txt", "should_answer": true},
+  {"question": "How fast are urgent facility issues handled?", "keywords": ["4 hours", "four hours", "4 jam"], "expected_source": "company_policy.txt", "should_answer": true},
+  {"question": "What is the minimum password length?", "keywords": ["12"], "expected_source": "it_security_policy.pdf", "should_answer": true},
+  {"question": "How long is guest Wi-Fi valid?", "keywords": ["24"], "expected_source": "it_security_policy.pdf", "should_answer": true},
+  {"question": "Within how many hours must a lost laptop be reported?", "keywords": ["2 hours", "two hours", "2 jam"], "expected_source": "it_security_policy.pdf", "should_answer": true},
+  {"question": "Berapa kerap kata laluan perlu ditukar?", "keywords": ["90"], "expected_source": "it_security_policy.pdf", "should_answer": true},
+  {"question": "What is the CEO's salary?", "keywords": [], "expected_source": "", "should_answer": false},
+  {"question": "Who won the 2022 FIFA World Cup?", "keywords": [], "expected_source": "", "should_answer": false},
+  {"question": "What is the company's share price today?", "keywords": [], "expected_source": "", "should_answer": false}
+]
