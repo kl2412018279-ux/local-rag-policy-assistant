@@ -5,3 +5,8 @@ ollama
 pypdf
 streamlit
 requests
+langchain-core
+langchain-ollama
+langchain-chroma
+langchain-text-splitters
+langgraph
