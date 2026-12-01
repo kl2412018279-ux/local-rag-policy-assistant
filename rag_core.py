@@ -15,6 +15,7 @@ DB_FOLDER = "vectorstore"
 EMBED_MODEL = "nomic-embed-text"
 CHAT_MODEL = "llama3.2"
 SUPPORTED = (".txt", ".md", ".pdf")
+OLLAMA_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 
 SYSTEM_PROMPT = """You are a helpful policy assistant.
 Answer ONLY using the context provided.
@@ -22,8 +23,8 @@ If the answer is not in the context, say: "I couldn't find that in the documents
 Keep answers short and clear. Reply in the same language as the question (English or Bahasa Melayu)."""
 
 # ---------- LangChain components ----------
-embeddings = OllamaEmbeddings(model=EMBED_MODEL)
-llm = ChatOllama(model=CHAT_MODEL, temperature=0)
+embeddings = OllamaEmbeddings(model=EMBED_MODEL, base_url=OLLAMA_URL)
+llm = ChatOllama(model=CHAT_MODEL, temperature=0, base_url=OLLAMA_URL)
 vectorstore = Chroma(
     collection_name="policy_docs",
     embedding_function=embeddings,

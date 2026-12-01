@@ -1,0 +1,49 @@
+services:
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  model-pull:
+    image: ollama/ollama
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: ["/bin/sh", "-c", "ollama pull llama3.2 && ollama pull nomic-embed-text"]
+    restart: "no"
+
+  api:
+    build: .
+    command: sh -c "python ingest.py && uvicorn app:app --host 0.0.0.0 --port 8000"
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+    ports:
+      - "8000:8000"
+    volumes:
+      - vectorstore:/app/vectorstore
+      - uploads:/app/uploads
+    depends_on:
+      model-pull:
+        condition: service_completed_successfully
+
+  ui:
+    build: .
+    command: streamlit run chat_ui.py --server.address 0.0.0.0 --server.port 8501
+    environment:
+      - API_URL=http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+
+volumes:
+  ollama_data:
+  vectorstore:
+  uploads:

@@ -1,0 +1,28 @@
+# Uses the Ollama app already running on this computer (no model download).
+services:
+  api:
+    build: .
+    command: sh -c "python ingest.py && uvicorn app:app --host 0.0.0.0 --port 8000"
+    environment:
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+    volumes:
+      - vectorstore:/app/vectorstore
+      - uploads:/app/uploads
+
+  ui:
+    build: .
+    command: streamlit run chat_ui.py --server.address 0.0.0.0 --server.port 8501
+    environment:
+      - API_URL=http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+
+volumes:
+  vectorstore:
+  uploads:
