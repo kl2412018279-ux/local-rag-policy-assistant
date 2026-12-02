@@ -1,6 +1,7 @@
-"""Evaluate the RAG assistant against a fixed set of test questions."""
+"""Evaluate the RAG assistant: accuracy, retrieval, language and refusals."""
 import json
 import os
+import re
 import time
 from datetime import datetime
 
@@ -14,24 +15,53 @@ REFUSAL_PHRASES = [
     "tidak dapat", "tidak jumpa", "tiada maklumat",
 ]
 
+MALAY_WORDS = {
+    "yang", "dan", "untuk", "adalah", "tidak", "dengan", "perlu", "hari", "boleh", "anda",
+    "ini", "dalam", "akan", "kepada", "sebelum", "setiap", "bagi", "jam", "bulan", "tahun",
+    "staf", "pelawat", "penyewa", "sebanyak", "selama", "harus", "diproses", "mendapat",
+    "cuti", "tahunan", "kata", "laluan", "ditukar", "pembelian", "diluluskan", "oleh",
+}
+ENGLISH_WORDS = {
+    "the", "and", "is", "are", "for", "to", "of", "must", "be", "within", "days", "you",
+    "with", "before", "every", "staff", "get", "per", "year", "hours", "months", "visitors",
+    "required", "needed", "leave", "annual", "should", "by", "a", "an",
+}
+
 
 def is_refusal(answer: str) -> bool:
     a = answer.lower()
     return any(p in a for p in REFUSAL_PHRASES)
 
 
-def has_keyword(answer: str, keywords) -> bool:
+def has_keywords(answer: str, keywords, match: str = "any") -> bool:
     a = answer.lower()
-    return any(k.lower() in a for k in keywords)
+    hits = [k.lower() in a for k in keywords]
+    return all(hits) if match == "all" else any(hits)
+
+
+def detect_lang(text: str) -> str:
+    """Rough language guess: 'en', 'ms', 'mixed' or 'unknown'."""
+    words = re.findall(r"[a-zA-Z]+", text.lower())
+    ms = sum(w in MALAY_WORDS for w in words)
+    en = sum(w in ENGLISH_WORDS for w in words)
+    if ms >= 2 and en >= 2:
+        return "mixed"
+    if ms == en:
+        return "unknown"
+    return "ms" if ms > en else "en"
 
 
 def pct(n, d):
     return f"{100 * n / d:.0f}%" if d else "n/a"
 
 
-def clean(text: str, limit: int = 120) -> str:
+def clean(text: str, limit: int = 110) -> str:
     text = text.replace("|", "/").replace("\n", " ").strip()
     return text[:limit] + ("..." if len(text) > limit else "")
+
+
+def tick(value):
+    return "-" if value is None else ("✅" if value else "❌")
 
 
 def main():
@@ -51,50 +81,58 @@ def main():
 
         if t["should_answer"]:
             retrieval_ok = t["expected_source"] in sources
-            answer_ok = has_keyword(answer, t["keywords"]) and not is_refusal(answer)
+            correct_ok = has_keywords(answer, t["keywords"], t.get("match", "any")) and not is_refusal(answer)
+            detected = detect_lang(answer)
+            lang_ok = detected == t["lang"] or detected == "unknown"
+            passed = correct_ok and lang_ok
         else:
-            retrieval_ok = None
-            answer_ok = is_refusal(answer)
+            retrieval_ok, correct_ok, lang_ok, detected = None, None, None, "-"
+            passed = is_refusal(answer)
 
-        rows.append({**t, "answer": answer, "sources": sources,
-                     "retrieval_ok": retrieval_ok, "answer_ok": answer_ok, "latency": latency})
-        print(f"[{i}/{len(tests)}] {'PASS' if answer_ok else 'FAIL'}  {t['question']}  ({latency:.1f}s)")
+        rows.append({**t, "answer": answer, "sources": sources, "retrieval_ok": retrieval_ok,
+                     "correct_ok": correct_ok, "lang_ok": lang_ok, "detected": detected,
+                     "passed": passed, "latency": latency})
+        print(f"[{i}/{len(tests)}] {'PASS' if passed else 'FAIL'}  {t['question']}  ({latency:.1f}s)")
 
-    in_scope = [r for r in rows if r["should_answer"]]
-    out_scope = [r for r in rows if not r["should_answer"]]
-    retrieval = pct(sum(r["retrieval_ok"] for r in in_scope), len(in_scope))
-    accuracy = pct(sum(r["answer_ok"] for r in in_scope), len(in_scope))
-    refusal = pct(sum(r["answer_ok"] for r in out_scope), len(out_scope))
-    avg_latency = sum(r["latency"] for r in rows) / len(rows)
+    ins = [r for r in rows if r["should_answer"]]
+    outs = [r for r in rows if not r["should_answer"]]
+    metrics = {
+        "Retrieval hit rate": pct(sum(r["retrieval_ok"] for r in ins), len(ins)),
+        "Answer correctness": pct(sum(r["correct_ok"] for r in ins), len(ins)),
+        "Language match": pct(sum(r["lang_ok"] for r in ins), len(ins)),
+        "Overall pass (in-scope)": pct(sum(r["passed"] for r in ins), len(ins)),
+        "Refusal accuracy (out-of-scope)": pct(sum(r["passed"] for r in outs), len(outs)),
+        "Average latency": f"{sum(r['latency'] for r in rows) / len(rows):.1f}s",
+    }
 
     print("\n========== RESULTS ==========")
-    print(f"Retrieval hit rate : {retrieval}")
-    print(f"Answer accuracy    : {accuracy}")
-    print(f"Refusal accuracy   : {refusal}")
-    print(f"Average latency    : {avg_latency:.1f}s")
+    for name, value in metrics.items():
+        print(f"{name:32}: {value}")
 
     lines = [
         "# Evaluation Results",
         "",
         f"- **Date:** {datetime.now():%Y-%m-%d %H:%M}",
         f"- **Models:** {CHAT_MODEL} (chat), {EMBED_MODEL} (embeddings)",
-        f"- **Test questions:** {len(in_scope)} in-scope, {len(out_scope)} out-of-scope",
+        f"- **Test questions:** {len(ins)} in-scope, {len(outs)} out-of-scope",
         "",
         "| Metric | Score |",
         "|---|---|",
-        f"| Retrieval hit rate | {retrieval} |",
-        f"| Answer accuracy | {accuracy} |",
-        f"| Refusal accuracy (out-of-scope) | {refusal} |",
-        f"| Average latency | {avg_latency:.1f}s |",
+    ]
+    lines += [f"| {k} | {v} |" for k, v in metrics.items()]
+    lines += [
         "",
         "## Details",
         "",
-        "| # | Question | Pass | Retrieved | Answer |",
-        "|---|---|---|---|---|",
+        "| # | Lang | Question | Pass | Correct | Language | Retrieved | Answer |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for i, r in enumerate(rows, 1):
-        retrieved = "-" if r["retrieval_ok"] is None else ("✅" if r["retrieval_ok"] else "❌")
-        lines.append(f"| {i} | {clean(r['question'], 80)} | {'✅' if r['answer_ok'] else '❌'} | {retrieved} | {clean(r['answer'])} |")
+        lang_cell = "-" if r["lang_ok"] is None else f"{tick(r['lang_ok'])} {r['detected']}"
+        lines.append(
+            f"| {i} | {r['lang']} | {clean(r['question'], 70)} | {tick(r['passed'])} | "
+            f"{tick(r['correct_ok'])} | {lang_cell} | {tick(r['retrieval_ok'])} | {clean(r['answer'])} |"
+        )
 
     with open(REPORT_FILE, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")

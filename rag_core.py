@@ -1,5 +1,6 @@
 """RAG core: LangChain components + LangGraph workflow."""
 import os
+import re
 from typing import List, TypedDict
 
 from pypdf import PdfReader
@@ -17,10 +18,47 @@ CHAT_MODEL = "llama3.2"
 SUPPORTED = (".txt", ".md", ".pdf")
 OLLAMA_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 
+# ---------- Prompts ----------
 SYSTEM_PROMPT = """You are a helpful policy assistant.
-Answer ONLY using the context provided.
-If the answer is not in the context, say: "I couldn't find that in the documents."
-Keep answers short and clear. Reply in the same language as the question (English or Bahasa Melayu)."""
+Rules:
+1. Answer ONLY using facts that are explicitly stated in the context. Never guess, assume or infer missing details.
+2. If the context does not explicitly contain the answer, reply exactly: "{not_found}"
+3. Keep answers short and clear (1-3 sentences).
+4. {language_rule}"""
+
+NOT_FOUND = {
+    "en": "I couldn't find that in the documents.",
+    "ms": "Maaf, saya tidak jumpa maklumat itu dalam dokumen.",
+}
+LANGUAGE_RULE = {
+    "en": "Reply in English only. Do not use any Malay words.",
+    "ms": "Jawab dalam Bahasa Melayu (Malaysia) sahaja. Jangan guna Bahasa Indonesia.",
+}
+
+REWRITE_PROMPT = (
+    "Translate the user's question from Malay to English. "
+    "Reply with the English question only, nothing else."
+)
+
+TRANSLATE_PROMPT = """Translate the text into Bahasa Melayu (Malaysia). Do NOT use Bahasa Indonesia words.
+Keep all numbers, amounts (RM), times, dates and names exactly the same.
+Use these terms: Head of Department = Ketua Jabatan; approved = diluluskan; quotation = sebut harga;
+working days = hari bekerja; annual leave = cuti tahunan; maternity leave = cuti bersalin;
+password = kata laluan; visitor = pelawat; guard house = pondok pengawal.
+Reply with the translation only, nothing else."""
+
+MALAY_HINTS = {
+    "apa", "berapa", "bagaimana", "siapa", "bila", "mana", "yang", "untuk", "perlu",
+    "boleh", "adakah", "hari", "cuti", "staf", "pelawat", "penyewa", "kata", "laluan",
+    "pembelian", "permohonan", "dan", "dengan", "tahunan", "kerap", "lama", "saya",
+}
+
+
+def question_language(question: str) -> str:
+    """Simple rule: 2+ common Malay words = Malay, otherwise English."""
+    words = re.findall(r"[a-zA-Z]+", question.lower())
+    return "ms" if sum(w in MALAY_HINTS for w in words) >= 2 else "en"
+
 
 # ---------- LangChain components ----------
 embeddings = OllamaEmbeddings(model=EMBED_MODEL, base_url=OLLAMA_URL)
@@ -67,8 +105,6 @@ def add_file(path: str) -> int:
     return len(chunks)
 
 
-# ---------- LangGraph workflow ----------
-
 def list_sources() -> List[str]:
     """Names of all documents in the vector store."""
     data = vectorstore._collection.get(include=["metadatas"])
@@ -78,15 +114,33 @@ def list_sources() -> List[str]:
 def delete_source(name: str) -> None:
     """Remove all chunks of one document."""
     vectorstore.delete(where={"source": name})
-    # add under the langchain workflow
+
+
+# ---------- LangGraph workflow ----------
+# START -> rewrite -> retrieve -> (found?) -> generate -> translate -> END
+#                                        \-> no_answer -> END
 class RAGState(TypedDict):
     question: str
+    search_query: str
     documents: List[Document]
     answer: str
 
 
+def rewrite(state: RAGState):
+    """Malay questions are translated to English for searching, because the
+    documents and the embedding model are English. English passes through."""
+    if question_language(state["question"]) == "en":
+        return {"search_query": state["question"]}
+    messages = [
+        ("system", REWRITE_PROMPT),
+        ("human", state["question"]),
+    ]
+    translated = llm.invoke(messages).content.strip()
+    return {"search_query": translated or state["question"]}
+
+
 def retrieve(state: RAGState):
-    docs = vectorstore.similarity_search(state["question"], k=3)
+    docs = vectorstore.similarity_search(state["search_query"], k=4)
     return {"documents": docs}
 
 
@@ -95,32 +149,52 @@ def route(state: RAGState):
 
 
 def generate(state: RAGState):
+    """Always reason and answer in English: small models are strongest in English."""
+    system = SYSTEM_PROMPT.format(not_found=NOT_FOUND["en"], language_rule=LANGUAGE_RULE["en"])
     context = "\n\n---\n\n".join(d.page_content for d in state["documents"])
     messages = [
-        ("system", SYSTEM_PROMPT),
-        ("human", f"Context:\n{context}\n\nQuestion: {state['question']}"),
+        ("system", system),
+        ("human", f"Context:\n{context}\n\nQuestion: {state['search_query']}"),
     ]
     response = llm.invoke(messages)
-    return {"answer": response.content}
+    return {"answer": response.content.strip()}
+
+
+def translate(state: RAGState):
+    """Malay questions get the English answer translated into Malaysian Malay."""
+    if question_language(state["question"]) == "en":
+        return {"answer": state["answer"]}
+    if "couldn't find" in state["answer"].lower():
+        return {"answer": NOT_FOUND["ms"]}
+    messages = [
+        ("system", TRANSLATE_PROMPT),
+        ("human", state["answer"]),
+    ]
+    response = llm.invoke(messages)
+    return {"answer": response.content.strip()}
 
 
 def no_answer(state: RAGState):
-    return {"answer": "I couldn't find that in the documents."}
+    return {"answer": NOT_FOUND[question_language(state["question"])]}
 
 
 graph = StateGraph(RAGState)
+graph.add_node("rewrite", rewrite)
 graph.add_node("retrieve", retrieve)
 graph.add_node("generate", generate)
+graph.add_node("translate", translate)
 graph.add_node("no_answer", no_answer)
-graph.add_edge(START, "retrieve")
+graph.add_edge(START, "rewrite")
+graph.add_edge("rewrite", "retrieve")
 graph.add_conditional_edges("retrieve", route, {"generate": "generate", "no_answer": "no_answer"})
-graph.add_edge("generate", END)
+graph.add_edge("generate", "translate")
+graph.add_edge("translate", END)
 graph.add_edge("no_answer", END)
 rag_graph = graph.compile()
 
 
 def ask(question: str) -> dict:
     """Run the LangGraph workflow and return answer + sources."""
-    result = rag_graph.invoke({"question": question, "documents": [], "answer": ""})
+    result = rag_graph.invoke({"question": question, "search_query": "", "documents": [], "answer": ""})
     sources = sorted({d.metadata.get("source", "unknown") for d in result["documents"]})
-    return {"answer": result["answer"], "sources": sources}
+    return {"answer": result["answer"], "sources": sources, "search_query": result["search_query"]}
