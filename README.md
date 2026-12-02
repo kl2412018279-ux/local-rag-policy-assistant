@@ -1,16 +1,16 @@
 # 🤖 Local RAG Policy Assistant
 
-A Retrieval-Augmented Generation (RAG) assistant that answers questions about company policy documents — built with **LangChain + LangGraph**, running **100% locally and free** on open-source LLMs, packaged with **Docker**.
+A Retrieval-Augmented Generation (RAG) assistant that answers questions about company policy documents in **English and Bahasa Melayu** — built with **LangChain + LangGraph**, running **100% locally and free** on open-source LLMs, packaged with **Docker**.
 
 ![Chat UI](screenshots/chat-ui.png)
 
 ## ✨ Features
-- 💬 Ask questions in **English or Bahasa Melayu**
+- 💬 Ask questions in **English or Bahasa Melayu** — answers come back in the same language
 - 📄 **Upload PDF, TXT or MD files** from the chat screen, see loaded documents, remove them
 - 🎯 Answers grounded **only** in your documents — says "not found" instead of guessing
 - 🔗 Returns the **source documents** for every answer
-- 🧭 **LangGraph workflow** with conditional routing (retrieve → generate / no-answer)
-- 📊 **Evaluation pipeline** measuring retrieval, accuracy, refusals and latency
+- 🧭 **LangGraph workflow** with query translation, conditional routing and answer translation
+- 📊 **Evaluation pipeline** measuring retrieval, correctness, language match, refusals and latency
 - 🐳 **One-command start** with Docker Compose
 
 ## 🏗️ Architecture
@@ -24,23 +24,30 @@ Streamlit chat UI  ──►  FastAPI  ──►  LangGraph workflow  ──► 
 
 **LangGraph workflow**
 ```
-START → retrieve → documents found? ── yes → generate → END
-                                    └─ no  → no_answer → END
+START → rewrite (BM→EN query) → retrieve → documents found? ── yes → generate (EN) → translate (EN→BM if needed) → END
+                                                            └─ no  → no_answer → END
 ```
 
 ## 📊 Evaluation Results
-Tested on 15 questions (12 answerable in EN/BM across 2 documents, 3 out-of-scope trick questions).
+Tested on **29 questions**: 24 answerable (16 English, 8 Bahasa Melayu, across 6 documents, incl. a two-fact question) and 5 out-of-scope trick questions (incl. a near-miss: parking is in the docs, a parking *fee* is not).
 
-| Metric | Score |
-|---|---|
-| Retrieval hit rate | 100% |
-| Answer accuracy | 100% |
-| Refusal accuracy (out-of-scope) | 100% |
-| Average latency | 3.8s |
+| Metric | Baseline | v2 | v3 | **v4 (final)** |
+|---|---|---|---|---|
+| Retrieval hit rate | 92% | 92% | 100% | **100%** |
+| Answer correctness | 83% | 79% | 79% | **96%** |
+| Language match | 92% | 100% | 100% | **100%** |
+| Overall pass (in-scope) | 79% | 79% | 79% | **96%** |
+| Refusal accuracy | 80% | 100% | 100% | **100%** |
+| Avg latency | 14.5s | 7.4s | 13.4s | **11.0s** |
 
-Full report: [`eval/results.md`](eval/results.md)
+**What changed each round**
+- **v2 — language-aware prompts:** detect the question language and instruct the model explicitly; stricter "explicit facts only" rule → fixed mixed-language replies and hallucinations.
+- **v3 — query translation:** Malay questions are translated to English before vector search (documents and embedding model are English) → retrieval 92% → 100%.
+- **v4 — answer in English, then translate:** the small model reasons in English and a separate step translates the answer into Malaysian Malay with a glossary → Malay answers fixed, overall 79% → 96%.
 
-**Known limitations (next improvements):** the test set is small, so retrieval is not yet stress-tested; the model occasionally replies in mixed English/Malay; there is no multi-turn chat memory yet.
+**Trade-off:** Malay questions use 3 LLM calls (translate → answer → translate), so they are slower than English ones.
+
+Reports: [`baseline`](eval/results_baseline.md) · [`v2`](eval/results_v2.md) · [`v3`](eval/results_v3.md) · [`v4`](eval/results_v4.md)
 
 ## 🛠️ Tech Stack
 Python · LangChain · LangGraph · ChromaDB · Ollama · Llama 3.2 · nomic-embed-text · FastAPI · Streamlit · pypdf · Docker Compose
@@ -104,7 +111,7 @@ Interactive docs: **http://localhost:8000/docs**
 ├── chat_ui.py               # Streamlit chat UI
 ├── ingest.py                # Loads docs/ into the vector store
 ├── run_eval.py              # Evaluation script
-├── eval/                    # Test questions + results report
+├── eval/                    # Test questions + results reports (baseline → v4)
 ├── docs/                    # Sample (fictional) policy documents
 ├── Dockerfile
 ├── docker-compose.yml       # Full stack incl. Ollama
@@ -116,10 +123,10 @@ Interactive docs: **http://localhost:8000/docs**
 - [x] Streamlit chat UI
 - [x] LangChain / LangGraph engine
 - [x] Document upload and management
-- [x] Evaluation pipeline
+- [x] Evaluation pipeline (harder set + language check)
+- [x] Bilingual EN/BM pipeline (query + answer translation)
 - [x] Docker Compose deployment
 - [ ] Multi-turn chat memory
-- [ ] Harder evaluation set + language-consistency check
 - [ ] Multi-agent routing (HR / IT / Leasing / Facilities)
 
 ## 📌 Notes
